@@ -24,7 +24,17 @@ jobs:
         run: docker pull ghcr.io/epicgames/unreal-engine:dev-slim-5.7
       - name: Inspect engine and Android support
         run: |
-          docker run --rm --entrypoint /bin/bash ghcr.io/epicgames/unreal-engine:dev-slim-5.7 -c 'set -e; echo "Engine environment:"; env | grep -E "^(UE|UNREAL|ANDROID|JAVA)" || true; find /home -maxdepth 7 \( -name UnrealEditor-Cmd -o -name AndroidPlatform.Automation.dll -o -name AndroidGame.ini \) -print 2>/dev/null | head -40'
+          docker run --rm --entrypoint /bin/bash ghcr.io/epicgames/unreal-engine:dev-slim-5.7 -c '
+            set -e
+            E=/home/ue4/UnrealEngine/Engine
+            echo "Editor:"; ls -lh "$E/Binaries/Linux/UnrealEditor-Cmd"
+            echo "Android platform build files:"; find "$E/Binaries" "$E/Platforms" "$E/Source/Programs" -iname "*Android*Automation*.dll" -o -iname "AndroidPlatform.Automation.cs" -o -name "UnrealGame-Android-Shipping*" 2>/dev/null | head -50 || true
+            echo "Android platform directories:"; ls -ld "$E/Platforms/Android" "$E/Source/Programs/AutomationTool/Android" "$E/Build/Android" "$E/Binaries/Android" 2>/dev/null || true
+          '
+          echo 'Runner Android NDKs:'
+          ls -1 "${ANDROID_HOME}/ndk" 2>/dev/null || true
+          echo 'Runner Java:'
+          java -version 2>&1 | head -3
       - name: Report remaining storage
         if: always()
         run: df -h "$GITHUB_WORKSPACE"
