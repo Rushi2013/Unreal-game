@@ -17,6 +17,7 @@ class CARDEMO_API ACarPawn : public APawn
     GENERATED_BODY()
 public:
     ACarPawn();
+    virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     float Steering = 0.f;
     float Gas = 0.f;

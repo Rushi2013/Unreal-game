@@ -19,24 +19,11 @@ ACarPawn::ACarPawn()
     SetRootComponent(Chassis);
     Chassis->SetBoxExtent(FVector(195.f, 85.f, 40.f));
     Chassis->SetCollisionProfileName(TEXT("PhysicsActor"));
-    Chassis->SetSimulatePhysics(true);
-    Chassis->SetMassOverrideInKg(NAME_None, 1300.f, true);
     Chassis->SetLinearDamping(0.04f);
     Chassis->SetAngularDamping(1.8f);
     Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CarVisual"));
     Body->SetupAttachment(Chassis);
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> CarMesh(TEXT("/Game/Car/CarConcept.CarConcept"));
-    if (CarMesh.Succeeded())
-    {
-        Body->SetStaticMesh(CarMesh.Object);
-        const FBoxSphereBounds Bounds = CarMesh.Object->GetBounds();
-        const float Largest = FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y);
-        const float Scale = Largest > 0.01f ? 205.f / Largest : 1.f;
-        Body->SetRelativeScale3D(FVector(Scale));
-        Body->SetRelativeRotation(Bounds.BoxExtent.Y > Bounds.BoxExtent.X ? FRotator(0.f, 90.f, 0.f) : FRotator::ZeroRotator);
-        Body->SetRelativeLocation(FVector(0.f, 0.f, -40.f - (Bounds.Origin.Z - Bounds.BoxExtent.Z) * Scale));
-    }
     Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
     Arm->SetupAttachment(Chassis);
     Arm->TargetArmLength = 700.f;
@@ -48,6 +35,24 @@ ACarPawn::ACarPawn()
     Camera->SetupAttachment(Arm, USpringArmComponent::SocketName);
     Camera->FieldOfView = 65.f;
     AutoPossessPlayer = EAutoReceiveInput::Player0;
+}
+
+void ACarPawn::BeginPlay()
+{
+    Super::BeginPlay();
+    Chassis->SetSimulatePhysics(true);
+    Chassis->SetMassOverrideInKg(NAME_None, 1300.f, true);
+    UStaticMesh* CarMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Car/CarConcept.CarConcept"));
+    if (CarMesh)
+    {
+        Body->SetStaticMesh(CarMesh);
+        const FBoxSphereBounds Bounds = CarMesh->GetBounds();
+        const float Largest = FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y);
+        const float Scale = Largest > 0.01f ? 205.f / Largest : 1.f;
+        Body->SetRelativeScale3D(FVector(Scale));
+        Body->SetRelativeRotation(Bounds.BoxExtent.Y > Bounds.BoxExtent.X ? FRotator(0.f, 90.f, 0.f) : FRotator::ZeroRotator);
+        Body->SetRelativeLocation(FVector(0.f, 0.f, -40.f - (Bounds.Origin.Z - Bounds.BoxExtent.Z) * Scale));
+    }
 }
 
 void ACarPawn::Tick(float DeltaSeconds)
