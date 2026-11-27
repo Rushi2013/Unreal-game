@@ -1,0 +1,30 @@
+name: Unreal prebuilt container check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Reclaim unneeded space
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift /usr/share/miniconda
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE"
+      - name: Authenticate to Epic container registry
+        env:
+          UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
+        run: |
+          test -n "$UE_TOKEN" || { echo 'UE_GITHUB_TOKEN secret missing'; exit 1; }
+          printf '%s' "$UE_TOKEN" | docker login ghcr.io --username "$GITHUB_REPOSITORY_OWNER" --password-stdin
+      - name: Pull official prebuilt Unreal development image
+        run: docker pull ghcr.io/epicgames/unreal-engine:dev-slim-5.7
+      - name: Inspect engine and Android support
+        run: |
+          docker run --rm --entrypoint /bin/bash ghcr.io/epicgames/unreal-engine:dev-slim-5.7 -c 'set -e; echo "Engine environment:"; env | grep -E "^(UE|UNREAL|ANDROID|JAVA)" || true; find /home -maxdepth 7 \( -name UnrealEditor-Cmd -o -name AndroidPlatform.Automation.dll -o -name AndroidGame.ini \) -print 2>/dev/null | head -40'
+      - name: Report remaining storage
+        if: always()
+        run: df -h "$GITHUB_WORKSPACE"
