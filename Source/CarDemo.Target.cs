@@ -5,7 +5,7 @@ public class CarDemoTarget : TargetRules
     public CarDemoTarget(TargetInfo Target) : base(Target)
     {
         Type = TargetType.Game;
-        DefaultBuildSettings = BuildSettingsVersion.V5;
+        DefaultBuildSettings = BuildSettingsVersion.V6;
         ExtraModuleNames.Add("CarDemo");
     }
 }
