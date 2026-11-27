@@ -1,0 +1,91 @@
+name: Build Unreal Car Demo APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout prototype
+        uses: actions/checkout@v4
+      - name: Reclaim space for Unreal
+        run: |
+          set -e
+          sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift /usr/share/miniconda
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE"
+      - name: Install Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install matching Android SDK and NDK
+        shell: bash
+        run: |
+          set -eo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER" || { echo 'Android sdkmanager missing'; exit 1; }
+          sudo chown -R "$(id -u):$(id -g)" "$ANDROID_HOME"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          set -o pipefail
+          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.1' 'ndk;27.2.12479018'
+          test -d "$ANDROID_HOME/ndk/27.2.12479018"
+      - name: Authenticate to Epic container registry
+        env:
+          UE_TOKEN: ${{ secrets.UE_GITHUB_TOKEN }}
+        run: |
+          test -n "$UE_TOKEN" || { echo 'UE_GITHUB_TOKEN secret missing'; exit 1; }
+          printf '%s' "$UE_TOKEN" | docker login ghcr.io --username "$GITHUB_REPOSITORY_OWNER" --password-stdin
+      - name: Pull prebuilt Unreal Engine
+        run: docker pull ghcr.io/epicgames/unreal-engine:dev-slim-5.7
+      - name: Check disk and prepare project permissions
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          free_gb=$(df -BG --output=avail "$GITHUB_WORKSPACE" | tail -1 | tr -dc '0-9')
+          if [ "$free_gb" -lt 10 ]; then echo 'Insufficient disk for Android build'; exit 1; fi
+          chmod -R a+rwX "$GITHUB_WORKSPACE"
+      - name: Compile editor and import car and map
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            --entrypoint /bin/bash ghcr.io/epicgames/unreal-engine:dev-slim-5.7 -lc '
+              set -euo pipefail
+              ENGINE=/home/ue4/UnrealEngine/Engine
+              "$ENGINE/Build/BatchFiles/Linux/Build.sh" CarDemoEditor Linux Development -Project=/workspace/CarDemo.uproject -NoHotReloadFromIDE -MaxParallelActions=2
+              "$ENGINE/Binaries/Linux/UnrealEditor-Cmd" /workspace/CarDemo.uproject -run=pythonscript -script=/workspace/Tools/create_content.py -unattended -nop4 -nullrhi -nosplash -stdout -FullStdOutLogOutput
+            '
+      - name: Build and package Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$ANDROID_HOME:$ANDROID_HOME:ro" -v "$JAVA_HOME:$JAVA_HOME:ro" \
+            -e ANDROID_HOME="$ANDROID_HOME" -e ANDROID_SDK_ROOT="$ANDROID_HOME" \
+            -e NDKROOT="$ANDROID_HOME/ndk/27.2.12479018" -e ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018" \
+            -e JAVA_HOME="$JAVA_HOME" -w /workspace \
+            --entrypoint /bin/bash ghcr.io/epicgames/unreal-engine:dev-slim-5.7 -lc '
+              set -euo pipefail
+              /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
+                -project=/workspace/CarDemo.uproject -platform=Android -clientconfig=Development \
+                -build -cook -stage -pak -archive -archivedirectory=/workspace/Artifacts \
+                -unattended -nop4 -utf8output
+            '
+          find Artifacts -type f \( -name '*.apk' -o -name '*.obb' \) -print
+          test -n "$(find Artifacts -type f -name '*.apk' -print -quit)" || { echo 'No APK produced'; exit 1; }
+      - name: Upload APK and required expansion files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unreal-Car-Demo-Android
+          path: |
+            Artifacts/**/*.apk
+            Artifacts/**/*.obb
+          if-no-files-found: error
+      - name: Report disk and project logs
+        if: always()
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          find Saved/Logs -type f -maxdepth 1 -print 2>/dev/null || true

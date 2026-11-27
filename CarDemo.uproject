@@ -1,0 +1,8 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.7",
+  "Category": "Games",
+  "Description": "Small mobile car-on-plane prototype",
+  "Modules": [{"Name":"CarDemo", "Type":"Runtime", "LoadingPhase":"Default"}],
+  "Plugins": [{"Name":"PythonScriptPlugin","Enabled":true,"TargetAllowList":["Editor"]}, {"Name":"EditorScriptingUtilities","Enabled":true,"TargetAllowList":["Editor"]}]
+}
