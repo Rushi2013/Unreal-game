@@ -34,6 +34,10 @@ on:
         description: ghcr.io/epicgames/unreal-engine image tag (container mode)
         type: string
         default: dev-5.7
+      engine_image:
+        description: Full image ref for a CUSTOM engine image with Android support (overrides engine_tag, e.g. ghcr.io/you/ue5.7-android:5.7)
+        type: string
+        default: ''
       reclaim_disk:
         description: Delete preinstalled toolchains on GitHub-hosted runners to free disk (never on self-hosted)
         type: boolean
@@ -59,7 +63,7 @@ permissions:
 env:
   BUILD_CONFIG: ${{ github.event.inputs.build_config || 'Development' }}
   BUILD_MODE: ${{ github.event.inputs.build_mode || 'container' }}
-  UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ github.event.inputs.engine_tag || 'dev-5.7' }}
+  UE_IMAGE: ${{ github.event.inputs.engine_image || format('ghcr.io/epicgames/unreal-engine:{0}', github.event.inputs.engine_tag || 'dev-5.7') }}
   FORCE_ATTEMPT: ${{ github.event.inputs.force_attempt || 'false' }}
   NDK_VERSION: '27.2.12479018'
   ANDROID_PLATFORM: 'android-33'

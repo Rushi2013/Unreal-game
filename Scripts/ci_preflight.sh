@@ -39,6 +39,34 @@ Use a runner with Docker, or use BUILD_MODE=native with a local Unreal Engine in
 
   docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable on this runner."
 
+  # Refuse images that are KNOWN to be incompatible with Android targets.
+  # Verified 2026-12-01 (run 46630028610): official dev-5.7 fails with
+  #   'The Android platform is not supported from this engine distribution.'
+  # Do not re-download 21-30 GB to rediscover this.
+  case "${UE_IMAGE:-}" in
+    ghcr.io/epicgames/unreal-engine:dev*)
+      if [ "$FORCE" != "true" ]; then
+        fail "REFUSING KNOWN-INCOMPATIBLE IMAGE: ${UE_IMAGE}
+Verified real-build failure (2026-12-01):
+  UnrealBuildTool: 'The Android platform is not supported from this engine
+  distribution.' The official Epic dev/dev-slim images contain a Linux editor
+  only - installing the Android SDK does NOT add Android target support.
+
+Use an engine image built WITH Android support instead:
+  - workflow input engine_image=ghcr.io/<you>/ue5.7-android:5.7 (built once via
+    Tools/one_time_build_vm.sh --mode image), or
+  - build_mode=native on a runner whose engine has the Android component.
+See docs/INVESTIGATION.md. To override anyway: force_attempt=true."
+      fi
+      ;;
+  esac
+
+  echo ""
+  echo "Estimated cost of this build:"
+  echo "  - Image download: ~22-33 GB compressed (10-25 min on a fast link)"
+  echo "  - Game build+cook+package: 20-90 min after image pull"
+  echo "  - Total disk peak: image unpacked + ~15-30 GB build scratch"
+
   NEED_GB=90
   if [ "$AVAIL_GB" -lt "$NEED_GB" ] && [ "$FORCE" != "true" ]; then
     fail "Insufficient disk space for a genuine Unreal Engine Android build.
