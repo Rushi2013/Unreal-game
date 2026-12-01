@@ -1,0 +1,215 @@
+name: Unreal Android APK
+
+# Real Unreal Engine 5 Android build pipeline for CarDemo.
+# - Validates the project structure on every run (free runner, fast).
+# - Runs a REAL AutomationTool BuildCookRun and uploads the APK artifact.
+# - NEVER reports success without a verified .apk; failures upload logs and
+#   state the exact reason. Standard GitHub-hosted runners cannot hold the
+#   Unreal Engine images (see docs/BUILD.md) - set the runner_label input to a
+#   capable self-hosted or larger-hosted runner to complete the build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_config:
+        description: Build configuration for the APK
+        type: choice
+        default: Development
+        options:
+          - Development
+          - DebugGame
+          - Shipping
+      runner_label:
+        description: 'Runner label(s) for the real build job, e.g. "self-hosted, unreal-android"'
+        type: string
+        default: ubuntu-latest
+      build_mode:
+        description: Build with the Epic container image, or a natively installed engine
+        type: choice
+        default: container
+        options:
+          - container
+          - native
+      engine_tag:
+        description: ghcr.io/epicgames/unreal-engine image tag (container mode)
+        type: string
+        default: dev-5.7
+      force_attempt:
+        description: Attempt the build even if preflight resource checks fail
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - 'Source/**'
+      - 'Config/**'
+      - '*.uproject'
+      - 'Scripts/**'
+      - '.github/workflows/unreal-android-build.yml'
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  BUILD_CONFIG: ${{ github.event.inputs.build_config || 'Development' }}
+  BUILD_MODE: ${{ github.event.inputs.build_mode || 'container' }}
+  UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ github.event.inputs.engine_tag || 'dev-5.7' }}
+  FORCE_ATTEMPT: ${{ github.event.inputs.force_attempt || 'false' }}
+  NDK_VERSION: '27.2.12479018'
+  ANDROID_PLATFORM: 'android-33'
+
+jobs:
+  validate:
+    name: Validate project and environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Detect and validate Unreal project files
+        run: python3 Scripts/validate_project.py
+
+      - name: Verify build environment and Android requirements (report)
+        run: bash Scripts/report_environment.sh
+
+  build-android:
+    name: Real Android build (UAT BuildCookRun)
+    needs: validate
+    runs-on: ${{ github.event.inputs.runner_label || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Preflight - engine, Android and disk capability
+        run: bash Scripts/ci_preflight.sh
+
+      - name: Set up JDK
+        if: ${{ env.BUILD_MODE == 'container' }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK/NDK
+        if: ${{ env.BUILD_MODE == 'container' }}
+        shell: bash
+        run: |
+          set -eo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "Android sdkmanager not found at ${SDKMANAGER}."
+            echo "The runner must provide the Android SDK (GitHub-hosted runners do;"
+            echo "self-hosted runners need Android Studio cmdline-tools installed)."
+            exit 1
+          fi
+          sudo chown -R "$(id -u):$(id -g)" "$ANDROID_HOME" 2>/dev/null || true
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;${ANDROID_PLATFORM}" "build-tools;33.0.2" "ndk;${NDK_VERSION}"
+          test -d "${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          echo "NDKROOT=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "Android toolchain ready."
+
+      - name: Authenticate to Epic container registry (GHCR)
+        if: ${{ env.BUILD_MODE == 'container' }}
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.UE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -eo pipefail
+          if [ -z "${GHCR_TOKEN}" ]; then
+            echo "No token available for ghcr.io. Add a repository secret UE_GITHUB_TOKEN"
+            echo "(an Epic-linked GitHub PAT with read:packages) - see docs/BUILD.md."
+            exit 1
+          fi
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io \
+            --username "${{ github.repository_owner }}" --password-stdin
+          echo "Authenticated to ghcr.io as ${{ github.repository_owner }}."
+
+      - name: Pull Unreal Engine image
+        if: ${{ env.BUILD_MODE == 'container' }}
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "Pulling ${UE_IMAGE} ..."
+          docker pull "${UE_IMAGE}"
+          docker images "${UE_IMAGE}"
+          df -h .
+
+      - name: Verify Android SDK/NDK and engine availability
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "== Android toolchain =="
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "NDKROOT=${NDKROOT:-<unset>}"
+          echo "JAVA_HOME=${JAVA_HOME:-<unset>}"
+          if [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}" ]; then
+            ls "${ANDROID_HOME}" | head -20
+            ls "${ANDROID_HOME}/ndk" 2>/dev/null || echo "(no host NDK dir - image may bundle its own)"
+          else
+            echo "WARNING: no host Android SDK; the container image must provide one."
+          fi
+          java -version 2>&1 | head -2 || true
+          echo ""
+          echo "== Unreal Engine =="
+          if [ "${BUILD_MODE}" = "container" ]; then
+            docker image inspect "${UE_IMAGE}" >/dev/null 2>&1 \
+              && echo "Engine image present: ${UE_IMAGE}" \
+              || { echo "Engine image ${UE_IMAGE} not present."; exit 1; }
+          else
+            echo "ENGINE_ROOT=${ENGINE_ROOT:-<unset>}"
+          fi
+
+      - name: Run real UAT BuildCookRun (Android APK)
+        shell: bash
+        run: bash Scripts/ci_build_android.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarDemo-Android-APK-${{ github.run_number }}
+          path: Artifacts/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.run_number }}
+          path: |
+            Saved/Logs/**
+            Engine/Programs/AutomationTool/Saved/Logs/**
+            Artifacts/**
+            .build_status
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Final build status (honest)
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ -f .build_status ] && grep -q '^SUCCESS' .build_status; then
+            APK=$(sed 's/^SUCCESS //' .build_status)
+            if [ -f "$APK" ]; then
+              echo "BUILD STATUS: SUCCESS - real APK at ${APK}" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          REASON="build step did not complete (preflight failure, missing runner capability, or cancellation)"
+          if [ -f .build_status ]; then
+            REASON=$(cat .build_status)
+          fi
+          {
+            echo "## BUILD STATUS: FAILED"
+            echo "Reason: ${REASON}"
+            echo "No APK was produced. This workflow never reports success without a verified APK."
+            echo "See docs/BUILD.md for how to provide a compatible build runner."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "BUILD STATUS: FAILED - ${REASON}"
+          exit 1

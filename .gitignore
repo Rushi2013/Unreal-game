@@ -1,7 +1,26 @@
+# Unreal Engine
 Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
 Build/
+Compiled/
 .vs/
+.vscode/
+.idea/
 *.sln
+*.xcworkspace
+*.xcodeproj
+*.code-workspace
+
+# Build outputs / logs
+Artifacts/
+*.apk
+*.aab
+*.obb
+.build_status
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
