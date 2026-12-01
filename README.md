@@ -7,11 +7,16 @@ content dependencies** (no `.uasset`/`.umap` required), which is exactly what
 an automated CI build needs — the project can be cooked and packaged directly
 from this repository.
 
-> **Build status: see the Actions tab.** The workflow never reports success
-> unless a genuine APK was produced and verified. As of the last update no
-> compatible build runner is attached to this repository yet, so the build job
-> fails with an exact environment diagnosis (see [docs/BUILD.md](docs/BUILD.md)
-> for the fix). No fake or placeholder APK is ever published.
+> **Build status: FAILED — no compatible engine with Android support on the
+> available runners.** The pipeline has been executed for real: project
+> validation passed (74 checks), the 30 GB Epic engine image was pulled and
+> UAT `BuildCookRun` genuinely started, then UnrealBuildTool refused with
+> *"The Android platform is not supported from this engine distribution"* —
+> the official `ghcr.io/epicgames/unreal-engine` images are Linux installed
+> builds without Android target-platform support. A genuine APK needs an
+> engine installed/built **with Android support** (Epic Launcher install or
+> source build) on a capable runner — see [docs/BUILD.md](docs/BUILD.md).
+> No fake or placeholder APK is ever produced or published.
 
 ## Features
 

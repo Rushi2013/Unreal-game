@@ -40,30 +40,52 @@ choice.
 can pull `ghcr.io/epicgames/unreal-engine` (verified). The only blocker on the
 free tier is compute/disk.
 
+## Verified findings from real CI runs (2026-12-01)
+
+The pipeline was executed for real on GitHub-hosted runners. Observed results:
+
+1. Project validation: **PASSED** (74 static checks).
+2. Disk reclaim + preflight: **PASSED** (~86 GB free measured before reclaim).
+3. GHCR authentication with the Epic-linked `UE_GITHUB_TOKEN` secret: **PASSED**.
+4. `docker pull ghcr.io/epicgames/unreal-engine:dev-5.7` (30 GB): **PASSED**.
+5. UAT `BuildCookRun` started for real, then UnrealBuildTool refused with:
+
+   ```
+   The Android platform is not supported from this engine distribution.
+   ```
+
+   The official Epic `dev-*`/`dev-slim-*` images are **installed engine
+   distributions for Linux development without Android target-platform
+   support**. Installing the Android SDK/NDK does not change this — the engine
+   itself must be built/installed *with* Android support.
+
+**Conclusion**: a genuine APK requires an engine **with Android platform
+support** — an Epic Games Launcher install (Windows/Linux), a source build
+with Android enabled, or a custom Docker image built from the Unreal Engine
+source (the repo owner's Epic-linked account *can* read the
+`EpicGames/UnrealEngine` source repository). See the options below.
+
 ## Option A — Self-hosted runner (recommended, works today)
 
-Use any x86-64 Linux or Windows PC you control (a borrowed desktop, an office
+Use any x86-64 Windows or Linux PC you control (a borrowed desktop, an office
 machine, a cloud VM — you only need it while the build runs):
 
-1. **Machine**: ≥ 250 GB free disk, ≥ 32 GB RAM, 8+ cores, Docker (for
-   container mode) or a native Unreal Engine 5.7 install.
-2. **Android toolchain** (native mode): Android Studio cmdline-tools with
-   `platforms;android-33`, `build-tools;33.0.2`, `ndk;27.2.12479018`, and
-   JDK 21. Set `ANDROID_HOME`, `NDKROOT`, `JAVA_HOME`.
-3. **Engine** — either:
-   - *Native mode*: install UE 5.7 (Epic Games Launcher or source build) and
-     set `UE_ROOT` to the engine directory (the one containing
-     `Engine/Build/BatchFiles/RunUAT.sh`), or
-   - *Container mode*: install Docker; the workflow pulls
-     `ghcr.io/epicgames/unreal-engine:dev-5.7` automatically.
-4. **Register the runner**: repo → Settings → Actions → Runners → New
-   self-hosted runner, with labels including `unreal-android`.
-5. **Secret**: repo → Settings → Secrets → Actions → add `UE_GITHUB_TOKEN` =
-   an Epic-linked GitHub PAT with `read:packages` (needed to pull the Epic
-   container image; already set by the project setup if you kept it).
-6. **Run**: Actions → "Unreal Android APK" → Run workflow with
-   `runner_label = "self-hosted, unreal-android"` and
-   `build_mode = container` (or `native`).
+1. **Machine**: ≥ 250 GB free disk, ≥ 32 GB RAM, 8+ cores.
+2. **Engine with Android support** (this is the key requirement — the official
+   CI images do NOT have it):
+   - *Windows*: install **UE 5.7 via the Epic Games Launcher** with the
+     **Android** target platform component + Android Studio (SDK 33,
+     NDK 27.2.12479018) + JDK 21 + Visual Studio 2022 with C++ tools.
+   - *Linux*: build UE 5.7 from source (`EpicGames/UnrealEngine`, accessible
+     with the owner's Epic-linked GitHub account) with Android support
+     (`--target-platforms=Linux+Android`).
+   Then set `UE_ROOT` (or `UNREAL_ENGINE_ROOT`) to the engine directory.
+3. **Register the runner**: repo → Settings → Actions → Runners → New
+   self-hosted runner, labels including `unreal-android`.
+4. **Secret**: `UE_GITHUB_TOKEN` must exist (already set) if you use
+   container mode for anything; native mode does not need it.
+5. **Run**: Actions → "Unreal Android APK" → Run workflow with
+   `runner_label = "self-hosted, unreal-android"`, `build_mode = native`.
 
 ## Option B — GitHub larger hosted runners (paid)
 
@@ -75,9 +97,19 @@ per-minute; a full Android build can take 1–3 hours.
 ## Option C — One-off cloud VM
 
 Rent a spot VM (e.g. 16 vCPU / 64 GB RAM / 300 GB SSD, roughly
-$0.3–1.0/hour), follow Option A on it, build once, download the APK artifact
-from the Actions run, then destroy the VM. This is the cheapest route to a
-single APK.
+$0.3–1.0/hour): on a **Windows VM**, install the Epic Games Launcher + UE 5.7
+with Android support and follow Option A; on a **Linux VM**, build UE from
+source with Android support or build a custom Docker image (e.g. with
+ue5-docker) once and re-use it. Build the APK, download the artifact, destroy
+the VM. This is the cheapest route to a single APK.
+
+## Option D — Custom engine image with Android support
+
+Build a Docker image from the `EpicGames/UnrealEngine` source (the owner's
+account has access) with Android enabled, push it to GHCR under your account,
+and run this workflow in container mode with `engine_tag` pointing at your
+image. One-time cost: a big build machine (~200–400 GB disk, hours of compile),
+after which every build is fast. This is what professional UE Android CI does.
 
 ## What the workflow does
 
