@@ -34,6 +34,10 @@ on:
         description: ghcr.io/epicgames/unreal-engine image tag (container mode)
         type: string
         default: dev-5.7
+      reclaim_disk:
+        description: Delete preinstalled toolchains on GitHub-hosted runners to free disk (never on self-hosted)
+        type: boolean
+        default: true
       force_attempt:
         description: Attempt the build even if preflight resource checks fail
         type: boolean
@@ -83,6 +87,22 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Reclaim runner disk (GitHub-hosted only)
+        if: ${{ runner.environment == 'github-hosted' && (github.event.inputs.reclaim_disk == 'true' || github.event_name == 'push') }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "Disk before reclaim:"
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/ndk /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/powershell /usr/share/miniconda /usr/local/share/edge_driver 2>/dev/null || true
+          sudo apt-get clean 2>/dev/null || true
+          sudo rm -rf /var/cache/apt/archives/* 2>/dev/null || true
+          docker system prune -af >/dev/null 2>&1 || true
+          echo "Disk after reclaim:"
+          df -h /
 
       - name: Preflight - engine, Android and disk capability
         run: bash Scripts/ci_preflight.sh

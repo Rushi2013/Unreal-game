@@ -15,7 +15,7 @@ compatible runner (any of the options below), then run the
 
 | Resource | Standard GitHub-hosted runner (public repo) | Needed for a real UE5 Android build |
 |----------|--------------------------------------------|-------------------------------------|
-| Free disk | ~22 GB (up to ~52 GB after cleanup) | ≥ 90 GB hard minimum, 250 GB comfortable |
+| Free disk | ~85 GB measured (up to ~120–140 GB after the reclaim step) | ≥ 90 GB hard minimum, 250 GB comfortable |
 | RAM | 16 GB | ≥ 12 GB minimum, 32 GB recommended |
 | Unreal Engine | not installed | engine install or `ghcr.io/epicgames/unreal-engine` image |
 
@@ -29,9 +29,12 @@ Engine image sizes (measured from the GHCR registry, linux/amd64):
 | `dev-5.8` | 32.9 GB | 53–72 GB |
 
 On top of the image, the Android SDK/NDK and the cook/stage/pak output need
-another ~15–30 GB. Even the *smallest* image does not fit alongside a build.
-Additionally, `dev-slim` images are reported to lack Android target-platform
-modules, so the full `dev-*` images are the safe choice.
+another ~15–30 GB. Even the *smallest* image does not fit alongside a build on
+a stock runner; after the workflow's disk-reclaim step a GitHub-hosted runner
+may just barely fit `dev-slim`, but the RAM (16 GB) and 4 cores make a full
+cook unreliable. Additionally, `dev-slim` images are reported to lack
+Android target-platform modules, so the full `dev-*` images are the safe
+choice.
 
 **Licensing/access is NOT a blocker**: the owner's Epic-linked GitHub account
 can pull `ghcr.io/epicgames/unreal-engine` (verified). The only blocker on the

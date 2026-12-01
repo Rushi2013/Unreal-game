@@ -29,6 +29,7 @@ fail() {
   echo "# REAL BUILD NOT POSSIBLE ON THIS RUNNER               #"
   echo "########################################################"
   echo "$1"
+  echo "FAILED $1" > "${GITHUB_WORKSPACE:-.}/.build_status"
   exit 1
 }
 
@@ -46,9 +47,10 @@ Measured free disk: ${AVAIL_GB} GB. Hard minimum: ${NEED_GB} GB (200+ GB recomme
 Exact breakdown:
   - ghcr.io/epicgames/unreal-engine:${ENGINE_TAG:-dev-5.7} is ~30 GB compressed, ~48-66 GB unpacked
   - Android SDK/NDK + JDK add several GB
-  - cook output, staged content and pak files need ~10-20 GB
-Standard GitHub-hosted runners provide ~22 GB free (up to ~52 GB after disk cleanup),
-which cannot hold even the engine image alone.
+  - cook output, staged content, pak files and DDC caches need ~15-30 GB
+GitHub-hosted runners typically expose ~85 GB free (a bit more after the disk
+reclaim step); the full engine image plus a cook/build usually needs 100-250 GB.
+A GitHub-hosted runner can therefore only succeed in the most favorable cases.
 
 Compatible options (see docs/BUILD.md):
   1. Self-hosted runner with >= 250 GB free disk, >= 32 GB RAM, Docker, labels
@@ -57,7 +59,8 @@ Compatible options (see docs/BUILD.md):
   3. A rented cloud VM (8-16 vCPU / 64 GB RAM / 300 GB SSD) registered as a
      self-hosted runner for a one-off build.
 
-To attempt anyway (not recommended): set workflow input force_attempt=true."
+To attempt anyway: set workflow input force_attempt=true (optionally with
+reclaim_disk=true on GitHub-hosted runners)."
   fi
 fi
 
