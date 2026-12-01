@@ -207,6 +207,7 @@ jobs:
             Artifacts/**
             .build_status
           if-no-files-found: warn
+          include-hidden-files: true
           retention-days: 14
 
       - name: Final build status (honest)

@@ -44,10 +44,17 @@ UAT_ARGS=(
   "-archivedirectory=${ARCHIVE_PATH}"
   -unattended -nop4 -utf8output
 )
+if [ "$MODE" = "container" ]; then
+  UAT_ARGS+=("-abslog=/workspace/Saved/Logs/UAT-Android.log")
+fi
 echo "UAT command: RunUAT.sh ${UAT_ARGS[*]}"
 
 if [ "$MODE" = "container" ]; then
   command -v docker >/dev/null 2>&1 || fail "Docker not available for container build."
+
+  # The image runs as user 'ue4'; make the mounted workspace writable for it.
+  mkdir -p "${WORKDIR}/Saved/Logs"
+  chmod -R a+rwX "${WORKDIR}" 2>/dev/null || true
 
   # GHCR auth must already have happened (workflow step).
   MOUNTS=(-v "${WORKDIR}:/workspace")
